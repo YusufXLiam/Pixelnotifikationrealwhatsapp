@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#090d18">
+  <title>WhatsApp LED Bridge</title>
+  <style>
+    :root{color-scheme:dark;--bg:#090d18;--panel:#121a2b;--line:#26334d;--muted:#9aa9c2;--green:#32d583;--blue:#77a7ff}
+    *{box-sizing:border-box}body{margin:0;min-height:100vh;background:radial-gradient(ellipse at top,#172746 0%,var(--bg) 58%);font-family:Inter,system-ui,-apple-system,Segoe UI,sans-serif;color:#f5f7fb;padding:28px 16px}
+    main{max-width:760px;margin:auto}.top{display:flex;align-items:center;gap:14px;margin:12px 0 28px}.logo{width:54px;height:54px;border-radius:16px;background:#1d2c49;display:grid;place-items:center;font-size:27px;border:1px solid #35496d}
+    h1{font-size:clamp(25px,5vw,36px);margin:0;letter-spacing:-1px}.sub{color:var(--muted);margin:5px 0 0}.card{background:linear-gradient(145deg,#151f33,#101727);border:1px solid var(--line);border-radius:20px;padding:22px;margin:16px 0;box-shadow:0 16px 40px #0003}
+    h2{font-size:18px;margin:0 0 12px}.status{display:flex;align-items:center;gap:10px;color:var(--muted);font-size:14px}.dot{width:10px;height:10px;border-radius:50%;background:#73809a}.dot.ok{background:var(--green);box-shadow:0 0 14px #32d58388}
+    button{border:0;border-radius:13px;padding:14px 18px;font-weight:700;font-size:15px;cursor:pointer;background:var(--blue);color:#08101e;width:100%;margin-top:16px}button.secondary{background:#26334b;color:#eaf0ff}button:disabled{opacity:.5;cursor:not-allowed}
+    .device{font-size:20px;font-weight:700;margin:14px 0 4px}.hint{font-size:13px;color:var(--muted);line-height:1.55}.grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:16px}.metric{background:#0b1220;border:1px solid #25324a;border-radius:13px;padding:13px}.metric b{display:block;font-size:13px;color:var(--muted);font-weight:500;margin-bottom:6px}.metric span{font-size:14px;word-break:break-word}
+    #log{white-space:pre-wrap;max-height:180px;overflow:auto;background:#080e19;border-radius:12px;padding:13px;color:#b9c9e5;font:12px/1.6 ui-monospace,monospace}.notice{border-left:3px solid #e8b75b;padding:10px 12px;background:#2a2418;border-radius:7px;color:#f2d69a;font-size:13px;line-height:1.5}
+    footer{text-align:center;color:#72819c;font-size:12px;margin:24px 0}@media(max-width:480px){body{padding:18px 12px}.card{padding:17px}.grid{grid-template-columns:1fr}}
+  </style>
+</head>
+<body>
+<main>
+  <header class="top"><div class="logo">🟩</div><div><h1>WhatsApp LED Bridge</h1><p class="sub">Dein LED-Panel. Nur das Symbol – keine Nachrichtentexte.</p></div></header>
+  <section class="card">
+    <h2>1. LED-Panel verbinden</h2>
+    <div class="status"><i class="dot" id="dot"></i><span id="status">Nicht verbunden</span></div>
+    <div class="device" id="deviceName">Noch kein Gerät ausgewählt</div>
+    <p class="hint">Schalte dein B.K. Light ACT C26 ein und halte es in die Nähe deines Computers. Für diesen ersten Test bitte Chrome oder Edge unter Windows verwenden.</p>
+    <button id="connect">Bluetooth-Gerät suchen</button>
+    <button id="disconnect" class="secondary" hidden>Trennen</button>
+    <div class="grid">
+      <div class="metric"><b>Bluetooth-Dienst</b><span id="serviceState">Noch nicht geprüft</span></div>
+      <div class="metric"><b>Schreibkanal</b><span id="writeState">Noch nicht geprüft</span></div>
+      <div class="metric"><b>Rückmeldekanal</b><span id="notifyState">Noch nicht geprüft</span></div>
+      <div class="metric"><b>Verbindung</b><span id="connectionState">Getrennt</span></div>
+    </div>
+  </section>
+  <section class="card">
+    <h2>2. Diagnose</h2>
+    <div class="notice">Dieser Test liest nur die Bluetooth-Dienste und Eigenschaften aus. Er sendet noch keine Bild- oder Steuerdaten an das Panel.</div>
+    <p class="hint">Erfolgreiche Verbindung bedeutet noch nicht, dass die WhatsApp-Automatik fertig ist. iPhone/iPad können WhatsApp-Benachrichtigungen anderer Apps nicht einfach im Hintergrund überwachen. Dafür brauchen wir später eine Android-Komponente oder einen ständig laufenden Helfer.</p>
+    <div id="log" aria-live="polite">Bereit. Warte auf Verbindung …</div>
+  </section>
+  <footer>WhatsApp LED Bridge · privates Open-Source-Projekt</footer>
+</main>
+<script>
+(() => {
+  const SERVICE = '0000fa01-0000-1000-8000-00805f9b34fb';
+  const WRITE = '0000fa02-0000-1000-8000-00805f9b34fb';
+  const NOTIFY = '0000fa03-0000-1000-8000-00805f9b34fb';
+  let device = null;
+  const $ = id => document.getElementById(id);
+  function log(message) {
+    const time = new Date().toLocaleTimeString('de-DE');
+    $('log').textContent += '\n[' + time + '] ' + message;
+    $('log').scrollTop = $('log').scrollHeight;
+  }
+  function status(text, connected=false) {
+    $('status').textContent = text;
+    $('dot').classList.toggle('ok', connected);
+    $('connectionState').textContent = connected ? 'Verbunden' : 'Getrennt';
+  }
+  function onDisconnected() {
+    status('Verbindung getrennt');
+    $('disconnect').hidden = true;
+    $('connect').disabled = false;
+    $('serviceState').textContent = 'Nicht verbunden';
+    $('writeState').textContent = 'Nicht geprüft';
+    $('notifyState').textContent = 'Nicht geprüft';
+    log('Bluetooth-Verbindung wurde getrennt.');
+  }
+  $('connect').addEventListener('click', async () => {
+    if (!navigator.bluetooth) {
+      log('Web Bluetooth wird hier nicht unterstützt. Bitte Chrome oder Edge auf Windows verwenden.');
+      status('Bluetooth im Browser nicht verfügbar');
+      return;
+    }
+    $('connect').disabled = true;
+    try {
+      log('Suche nach LED-Panel gestartet …');
+      device = await navigator.bluetooth.requestDevice({
+        acceptAllDevices: true,
+        optionalServices: [SERVICE]
+      });
+      $('deviceName').textContent = device.name || 'Unbenanntes Bluetooth-Gerät';
+      device.addEventListener('gattserverdisconnected', onDisconnected);
+      log('Gerät ausgewählt: ' + (device.name || 'Unbenannt'));
+      status('Verbinde …');
+      const server = await device.gatt.connect();
+      log('Bluetooth-Verbindung hergestellt.');
+      const service = await server.getPrimaryService(SERVICE);
+      $('serviceState').textContent = 'Gefunden (FA01)';
+      log('iPixel-Dienst FA01 gefunden.');
+      const characteristics = await service.getCharacteristics();
+      const writeChar = characteristics.find(c => c.uuid === WRITE);
+      const notifyChar = characteristics.find(c => c.uuid === NOTIFY);
+      $('writeState').textContent = writeChar ? 'Gefunden · ' + (writeChar.properties.write || writeChar.properties.writeWithoutResponse ? 'Schreiben möglich' : 'kein Schreibrecht') : 'Nicht gefunden';
+      $('notifyState').textContent = notifyChar ? 'Gefunden · ' + (notifyChar.properties.notify ? 'Benachrichtigungen möglich' : 'keine Notify-Eigenschaft') : 'Nicht gefunden';
+      log('Schreibkanal FA02: ' + (writeChar ? 'gefunden' : 'nicht gefunden'));
+      log('Rückmeldekanal FA03: ' + (notifyChar ? 'gefunden' : 'nicht gefunden'));
+      status('Panel verbunden', true);
+      $('disconnect').hidden = false;
+      log('Diagnose abgeschlossen. Es wurden keine Daten an das Display gesendet.');
+    } catch (error) {
+      log('Fehler: ' + (error && error.message ? error.message : String(error)));
+      if (error.name === 'NotFoundError') log('Kein Gerät ausgewählt oder Suche abgebrochen.');
+      else if (error.name === 'SecurityError') log('Bluetooth benötigt eine sichere Verbindung (HTTPS oder localhost).');
+      else log('Prüfe, ob das Panel eingeschaltet und nicht mit einer anderen App verbunden ist.');
+      status('Verbindung nicht hergestellt');
+      if (device && device.gatt && device.gatt.connected) device.gatt.disconnect();
+    } finally {
+      $('connect').disabled = false;
+    }
+  });
+  $('disconnect').addEventListener('click', () => {
+    if (device && device.gatt && device.gatt.connected) device.gatt.disconnect();
+    else onDisconnected();
+  });
+  if (!navigator.bluetooth) log('Hinweis: Dieser Browser meldet keine Web-Bluetooth-Unterstützung.');
+})();
+</script>
+</body>
+</html>
